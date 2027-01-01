@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>おえかきプロジェクト　２　書き出し</title>
   <style>
-    body { font-family: sans-serif; max-width: 680px; margin: 20px auto; padding: 0 12px; }
+    body { font-family: sans-serif; max-width: 720px; margin: 20px auto; padding: 0 12px; }
     textarea { width: 100%; height: 90px; box-sizing: border-box; }
     .bar { margin: 10px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     input[type="text"] { width: 140px; padding: 4px 6px; }
@@ -35,6 +35,7 @@
     </label>
     <label><input type="checkbox" id="fitAll" checked onchange="sokuByouga()"> 全体を表示</label>
     <label><input type="checkbox" id="trans" onchange="sokuByouga()"> 背景透明</label>
+    <label><input type="checkbox" id="whiteEraser" onchange="sokuByouga()"> 白ペンを透明消しゴム化</label>
     <label>名前: <input type="text" id="fileName" value="oekakiProject2Export" placeholder="ファイル名">.png</label>
     <button onclick="savePng()">PNG保存</button>
   </div>
@@ -62,6 +63,7 @@
     function sokuByouga() {
       const isTrans = document.getElementById("trans").checked;
       const isFitAll = document.getElementById("fitAll").checked;
+      const isWhiteEraser = document.getElementById("whiteEraser").checked;
       const cv = document.getElementById("cv");
 
       cv.classList.toggle("checkerboard", isTrans);
@@ -98,10 +100,13 @@
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
         for (let i = 1; i < 点のx.length; i++) {
+          // 消しゴムモードONのときの白ペンは全体表示の枠計算から除外
+          const isEraserPoint = isWhiteEraser && (鮮やかさ[i] ?? 0) === 0 && (明るさ[i] ?? 0) === 100;
+          if (isEraserPoint) continue;
+
           const z = ズーム[i] ?? 1;
           const cx = キャンバスのx[i] ?? 0;
           const cy = キャンバスのy[i] ?? 0;
-          // 太さもScratchの仕様に合わせ、描いた時のズーム(z)を二重に掛けない
           const r = (太さ[i] ?? 1) / 2;
 
           const wx = (点のx[i] * z) - cx;
@@ -113,7 +118,7 @@
           if (wy + r > maxY) maxY = wy + r;
         }
 
-        if (minX < -230 || maxX > 230 || minY < -170 || maxY > 170) {
+        if (minX !== Infinity && (minX < -230 || maxX > 230 || minY < -170 || maxY > 170)) {
           const pad = 16;
           const w = (maxX - minX) + pad * 2;
           const h = (maxY - minY) + pad * 2;
@@ -125,19 +130,25 @@
 
       cv.width = 480 * scale;
       cv.height = 360 * scale;
-      const ctx = cv.getContext("2d");
+      const mainCtx = cv.getContext("2d");
 
-      ctx.clearRect(0, 0, cv.width, cv.height);
+      mainCtx.clearRect(0, 0, cv.width, cv.height);
       if (!isTrans) {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, cv.width, cv.height);
+        mainCtx.fillStyle = "#ffffff";
+        mainCtx.fillRect(0, 0, cv.width, cv.height);
       }
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
 
+      // レイヤーごとに独立した透明キャンバスを用意（レイヤー2 -> レイヤー1の順で最後に合体）
       let 描画するレイヤー = 2;
 
       for (let r1 = 0; r1 < 2; r1++) {
+        const layerCv = document.createElement("canvas");
+        layerCv.width = cv.width;
+        layerCv.height = cv.height;
+        const ctx = layerCv.getContext("2d");
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
         let マウスの変数番目 = 1;
         let 変数番目 = 1;
 
@@ -158,8 +169,17 @@
             const px = (sx + 240) * scale;
             const py = (180 - sy) * scale;
 
-            const color = penColor(色[変数番目], 鮮やかさ[変数番目], 明るさ[変数番目], 透明度[変数番目]);
-            // Scratchの「set pen size to ((item 変数番目 of 太さ) * ズーム)」に完全一致
+            const sat = 鮮やかさ[変数番目] ?? 0;
+            const bri = 明るさ[変数番目] ?? 0;
+            const tra = 透明度[変数番目] ?? 0;
+            const isEraser = isWhiteEraser && sat === 0 && bri === 100;
+
+            // 消しゴムモード時はそのレイヤーだけを透明に削り取る
+            ctx.globalCompositeOperation = isEraser ? "destination-out" : "source-over";
+            const color = isEraser
+              ? `rgba(0, 0, 0, ${1 - Math.max(0, Math.min(100, tra)) / 100})`
+              : penColor(色[変数番目], sat, bri, tra);
+
             const size = (太さ[変数番目] ?? 1) * 現在のズーム * scale;
 
             if (isPenDown) {
@@ -191,6 +211,8 @@
           マウスの変数番目 += 2;
         }
 
+        // 描き終わったレイヤーをメインキャンバスに重ねる
+        mainCtx.drawImage(layerCv, 0, 0);
         描画するレイヤー -= 1;
       }
     }
