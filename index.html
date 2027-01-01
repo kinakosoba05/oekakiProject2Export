@@ -86,20 +86,23 @@
       const レイヤー = [0, ...list(11)];
       const 描画の上限 = Number(sec[12]?.replace(/\|/g, "")) || (マウス.length - 1);
 
+      if (点のx.length - 1 < 1) return;
+
       const scale = Number(document.getElementById("scale").value);
 
       let 現在のズーム = 1;
       let 現在のキャンバスのx = 0;
       let 現在のキャンバスのy = 0;
 
-      if (isFitAll && 点のx.length > 1) {
+      if (isFitAll) {
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
         for (let i = 1; i < 点のx.length; i++) {
           const z = ズーム[i] ?? 1;
           const cx = キャンバスのx[i] ?? 0;
           const cy = キャンバスのy[i] ?? 0;
-          const r = ((太さ[i] ?? 1) * z) / 2;
+          // 太さもScratchの仕様に合わせ、描いた時のズーム(z)を二重に掛けない
+          const r = (太さ[i] ?? 1) / 2;
 
           const wx = (点のx[i] * z) - cx;
           const wy = (点のy[i] * z) - cy;
@@ -115,7 +118,6 @@
           const w = (maxX - minX) + pad * 2;
           const h = (maxY - minY) + pad * 2;
           現在のズーム = Math.min(480 / w, 360 / h, 1);
-          // 符号をマイナスにして中央へ引き戻す
           現在のキャンバスのx = -((minX + maxX) / 2);
           現在のキャンバスのy = -((minY + maxY) / 2);
         }
@@ -157,7 +159,8 @@
             const py = (180 - sy) * scale;
 
             const color = penColor(色[変数番目], 鮮やかさ[変数番目], 明るさ[変数番目], 透明度[変数番目]);
-            const size = (太さ[変数番目] ?? 1) * z * 現在のズーム * scale;
+            // Scratchの「set pen size to ((item 変数番目 of 太さ) * ズーム)」に完全一致
+            const size = (太さ[変数番目] ?? 1) * 現在のズーム * scale;
 
             if (isPenDown) {
               ctx.strokeStyle = color;
